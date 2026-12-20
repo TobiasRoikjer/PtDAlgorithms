@@ -4357,30 +4357,34 @@ struct ptd_clone_res ptd_clone_graph(struct ptd_graph *graph, struct ptd_avl_tre
         }
     }
 
-    struct ptd_avl_tree *new_tree = ptd_avl_tree_create(avl_tree->key_length);
+    struct ptd_avl_tree *new_tree = NULL;
+    
+    if (avl_tree != NULL) {
+        new_tree = ptd_avl_tree_create(avl_tree->key_length);
 
-    struct ptd_stack *stack = stack_create();
+        struct ptd_stack *stack = stack_create();
 
-    stack_push(stack, avl_tree->root);
+        stack_push(stack, avl_tree->root);
 
-    while (!stack_empty(stack)) {
-        struct ptd_avl_node *v = (struct ptd_avl_node *) stack_pop(stack);
+        while (!stack_empty(stack)) {
+            struct ptd_avl_node *v = (struct ptd_avl_node *) stack_pop(stack);
 
-        if (v == NULL) {
-            continue;
+            if (v == NULL) {
+                continue;
+            }
+
+            ptd_avl_tree_find_or_insert(
+                    new_tree,
+                    v->key,
+                    res->vertices[((struct ptd_vertex *) v->entry)->index]
+            );
+
+            stack_push(stack, v->left);
+            stack_push(stack, v->right);
         }
 
-        ptd_avl_tree_find_or_insert(
-                new_tree,
-                v->key,
-                res->vertices[((struct ptd_vertex *) v->entry)->index]
-        );
-
-        stack_push(stack, v->left);
-        stack_push(stack, v->right);
+        stack_destroy(stack);
     }
-
-    stack_destroy(stack);
 
     struct ptd_clone_res ret;
     ret.graph = res;
