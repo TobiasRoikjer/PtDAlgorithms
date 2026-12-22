@@ -4173,16 +4173,12 @@ struct ptd_dph_probability_distribution_context *_ptd_dph_probability_distributi
 
     for (size_t i = 0; i < graph->vertices_length; ++i) {
         if (chain_start[i]) {
-            printf("Found chain start...\n");
             res->rng_start_indices_map[ring_start_idx] = i;
             res->rng_start_indices[ring_start_idx] = ring_idx;
-            printf("Setting start index %zu to rng index %zu\n",
-            ring_start_idx, ring_idx);
 
             size_t j = i;
 
             while (!chain_stop[j]) {
-                printf("Jump\n..");
                 if (!in_chain[j]) {
                     DIE_ERROR(1, "Child not in chain!\n");
                 }
@@ -4194,25 +4190,12 @@ struct ptd_dph_probability_distribution_context *_ptd_dph_probability_distributi
             res->rng_stop_indices[ring_stop_idx] = ring_idx;
             res->rng_stop_indices_map[ring_stop_idx] = j;
             
-            printf("Setting stop index %zu to rng index %zu, map to %zu\n",
-            ring_stop_idx, ring_idx, j);
-
             ring_idx++;
             ring_stop_idx++;
             ring_start_idx++;
         }
     }
 
-    printf("Mapping at initiation:\n");
-    for (size_t i = 0; i < res->rng_start_indices_length; i++) {            
-            printf("Vertex %zu -> Vertex %zu, indices local: %zu - %zu\n", 
-                res->rng_start_indices_map[i],
-                res->rng_stop_indices_map[i],
-                res->rng_start_indices[i],
-                res->rng_stop_indices[i]
-            );
-    }
-    
 
 
     res->priv = calloc(number_of_edges + graph->vertices_length, sizeof(struct dph_prob_increment));
@@ -4342,16 +4325,6 @@ int ptd_dph_probability_distribution_step(
     double * restrict cur = context->probability_at;
     double * restrict prev = context->old_probability_at;
 
-    printf("Mapping:\n");
-    for (size_t i = 0; i < context->rng_start_indices_length; i++) {            
-            printf("Vertex %i -> Vertex %i, map: %i - %i\n", 
-                context->rng_start_indices_map[i],
-                context->rng_stop_indices_map[i],
-                rng_lookup(context->rng_start_indices[i], context->rng_buffer_curr, context->rng_buffer_length),
-                rng_lookup(context->rng_stop_indices[i], context->rng_buffer_curr, context->rng_buffer_length)
-            );
-        }
-
     for (int j = 0; j < jumps; ++j) {
         context->jumps++;
 
@@ -4361,7 +4334,6 @@ int ptd_dph_probability_distribution_step(
 
         memset(cur, 0, sizeof(*cur) * V);
 
-        printf("Buffer starts: ");
         // Move start vertices to the chain
         for (size_t i = 0; i < context->rng_start_indices_length; i++) {
             size_t graph_idx = context->rng_start_indices_map[i];
@@ -4371,30 +4343,9 @@ int ptd_dph_probability_distribution_step(
                 rng_lookup(rng_idx, context->rng_buffer_curr, context->rng_buffer_length)
             ] = prev[graph_idx];
         }
-        printf("\n");
-
-        printf("Before (%i): ", context->rng_buffer_curr);
-
-        for (size_t i = 0; i < context->rng_buffer_length; i++) {
-            printf("%2.2f, ", context->rng_buffer[
-                rng_lookup(i, context->rng_buffer_curr, context->rng_buffer_length)
-            ]);
-        }
-
-        printf("\n");
 
         // Jump 1 time in chain
         context->rng_buffer_curr = rng_prev(context->rng_buffer_curr, context->rng_buffer_length);
-
-        printf("After (%i): ", context->rng_buffer_curr);
-
-        for (size_t i = 0; i < context->rng_buffer_length; i++) {
-            printf("%2.2f, ", context->rng_buffer[
-                rng_lookup(i, context->rng_buffer_curr, context->rng_buffer_length)
-            ]);
-        }
-
-        printf("\n");
 
         // Move from end of chain back to the graph
         for (size_t i = 0; i < context->rng_stop_indices_length; i++) {
@@ -4403,10 +4354,6 @@ int ptd_dph_probability_distribution_step(
             cur[graph_idx] = context->rng_buffer[
                 rng_lookup(rng_idx, context->rng_buffer_curr, context->rng_buffer_length)
             ];
-            printf("Setting prob at graph idx %zu to %f\n",
-                graph_idx,
-                cur[graph_idx]
-            );
             context->rng_buffer[
                 rng_lookup(rng_idx, context->rng_buffer_curr, context->rng_buffer_length)
             ] = 0;
@@ -4429,20 +4376,11 @@ int ptd_dph_probability_distribution_step(
             cur[idx] = 0.0;
         }
 
-        printf("Probs: ");
-
-        for (size_t i = 0; i < context->graph->vertices_length; i++) {
-            printf("%2.2f ", cur[i]);
-        }
-
-        printf("\n");
-
         context->accumulated_visits[0] = 0.0;
         cur[0] = 0.0;
 
         context->pmf = pmf;
         context->cdf += pmf;
-        printf("\n");
     }
 
     // Keep context pointers consistent with callers expecting latest state in probability_at

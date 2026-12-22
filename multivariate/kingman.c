@@ -161,7 +161,7 @@ int main(int argc, char **argv) {
     int *freq = calloc(1000 * 1000, sizeof(int));
     
     printf("10 random draws: ");
-    for (size_t i = 0; i < 1; ++i) {
+    for (size_t i = 0; i < 10000000; ++i) {
         res = ptd_mdph_random_sample(kingman_graph, rewards, 2);
 
         if (res[0] < 1000 && res[1] < 1000) {
