@@ -349,6 +349,15 @@ struct ptd_dph_probability_distribution_context {
     double *old_probability_at;
     size_t n_absorbing;
     size_t *absorbing_indices;
+    size_t rng_buffer_length;
+    size_t rng_buffer_curr;
+    double *rng_buffer;
+    size_t rng_start_indices_length;
+    size_t *rng_start_indices;
+    size_t *rng_start_indices_map;
+    size_t rng_stop_indices_length;
+    size_t *rng_stop_indices;
+    size_t *rng_stop_indices_map;
 };
 
 struct ptd_dph_probability_distribution_context *ptd_dph_probability_distribution_context_create(
