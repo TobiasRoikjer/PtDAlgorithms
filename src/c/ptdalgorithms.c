@@ -4009,7 +4009,7 @@ ptd_find_or_create_vertex(struct ptd_graph *graph, struct ptd_avl_tree *avl_tree
 struct dph_prob_increment {
     size_t from;
     size_t to;
-    double *weight;
+    double weight;
 };
 
 struct ptd_dph_probability_distribution_context *_ptd_dph_probability_distribution_context_create(
@@ -4058,11 +4058,11 @@ struct ptd_dph_probability_distribution_context *_ptd_dph_probability_distributi
             (struct ptd_dph_probability_distribution_context *) malloc(sizeof(*res));
 
     res->graph = graph;
-    res->probability_at = (long double *) calloc(
+    res->probability_at = (double *) calloc(
             graph->vertices_length,
             sizeof(*(res->probability_at))
     );
-    res->accumulated_visits = (long double *) calloc(
+    res->accumulated_visits = (double *) calloc(
             graph->vertices_length,
             sizeof(*(res->accumulated_visits))
     );
@@ -4075,24 +4075,36 @@ struct ptd_dph_probability_distribution_context *_ptd_dph_probability_distributi
         number_of_edges += vertex->edges_length;
     }
 
-    res->priv2 = number_of_edges;
+    res->priv2 = 0;
     res->priv3 = 1;
 
-    res->priv = calloc(number_of_edges, sizeof(struct dph_prob_increment));
+    res->priv = calloc(number_of_edges + graph->vertices_length, sizeof(struct dph_prob_increment));
     struct dph_prob_increment *inc_list = (struct dph_prob_increment *) res->priv;
     size_t inc_index = 0;
 
     for (size_t i = 0; i < graph->vertices_length; ++i) {
         struct ptd_vertex *vertex = graph->vertices[i];
+        double w = 0;
 
         for (size_t j = 0; j < vertex->edges_length; ++j) {
             inc_list[inc_index].from = i;
             inc_list[inc_index].to = vertex->edges[j]->to->index;
-            inc_list[inc_index].weight = &(vertex->edges[j]->weight);
+            inc_list[inc_index].weight = vertex->edges[j]->weight;
+
+            inc_index++;
+            w += vertex->edges[j]->weight;
+        }
+
+        if (1 - w > 1e-15) {
+            inc_list[inc_index].from = i;
+            inc_list[inc_index].to = i;
+            inc_list[inc_index].weight = 1 - w;
 
             inc_index++;
         }
     }
+
+    res->priv2 = inc_index;
 
     for (size_t i = 0; i < graph->vertices_length; ++i) {
         res->probability_at[i] = 0;
@@ -4103,8 +4115,37 @@ struct ptd_dph_probability_distribution_context *_ptd_dph_probability_distributi
     res->cdf = 0;
     res->pmf = 0;
     res->jumps = 0;
+    
+    res->old_probability_at = (double *) calloc(
+            graph->vertices_length, sizeof(*(res->old_probability_at))
+    );
 
-    ptd_dph_probability_distribution_step(res);
+    res->n_absorbing = 0;
+
+    for (size_t i = 0; i < res->graph->vertices_length; ++i) {
+        struct ptd_vertex *vertex = res->graph->vertices[i];
+
+        if (vertex->edges_length == 0) {
+            res->n_absorbing++;
+        }
+    }
+
+    res->absorbing_indices = (size_t *) calloc(
+            res->n_absorbing, sizeof(*(res->absorbing_indices))
+    );
+
+    res->n_absorbing = 0;
+
+    for (size_t i = 0; i < res->graph->vertices_length; ++i) {
+        struct ptd_vertex *vertex = res->graph->vertices[i];
+
+        if (vertex->edges_length == 0) {
+            res->absorbing_indices[res->n_absorbing] = i;
+            res->n_absorbing++;
+        }
+    }
+
+    ptd_dph_probability_distribution_step(res, 1);
 
     res->jumps = 0;
 
@@ -4129,54 +4170,56 @@ void ptd_dph_probability_distribution_context_destroy(struct ptd_dph_probability
 }
 
 int ptd_dph_probability_distribution_step(
-        struct ptd_dph_probability_distribution_context *context
+        struct ptd_dph_probability_distribution_context *context,
+        int jumps
 ) {
-    context->jumps++;
-    context->pmf = 0;
+    const size_t V = context->graph->vertices_length;
+    const size_t E = context->priv2;
+    const size_t n_abs = context->n_absorbing;
+    const double priv3 = context->priv3;
 
-    long double *old_probability_at = (long double *) calloc(
-            context->graph->vertices_length, sizeof(*old_probability_at)
-    );
+    const struct dph_prob_increment * restrict inc_list =
+            (const struct dph_prob_increment *) context->priv;
+    const size_t * restrict abs_idx = context->absorbing_indices;
 
-    memcpy(
-            old_probability_at,
-            context->probability_at,
-            sizeof(*old_probability_at) * context->graph->vertices_length
-    );
+    double * restrict cur = context->probability_at;
+    double * restrict prev = context->old_probability_at;
 
-    for (size_t i = 0; i < context->graph->vertices_length; ++i) {
-        old_probability_at[i] = context->probability_at[i];
-        struct ptd_vertex *vertex = context->graph->vertices[i];
+    for (int j = 0; j < jumps; ++j) {
+        context->jumps++;
 
-        if (vertex->edges_length == 0) {
-            context->probability_at[i] = 0;
+        double *tmp = prev;
+        prev = cur;
+        cur = tmp;
+
+        memset(cur, 0, sizeof(*cur) * V);
+
+        for (size_t i = 0; i < E; ++i) {
+            const struct dph_prob_increment inc = inc_list[i];
+            const double p_from = prev[inc.from];
+            if (p_from < 1e-15) continue;
+
+            const double add = p_from * inc.weight;
+            cur[inc.to] += add;
         }
-    }
 
-    for (size_t i = 0; i < context->priv2; ++i) {
-        struct dph_prob_increment inc = ((struct dph_prob_increment *) (context->priv))[i];
-        long double add = old_probability_at[inc.from] * (*inc.weight) * context->priv3;
-        context->probability_at[inc.to] += add;
-        context->probability_at[inc.from] -= add;
-    }
-
-    for (size_t i = 0; i < context->graph->vertices_length; ++i) {
-        struct ptd_vertex *vertex = context->graph->vertices[i];
-
-        if (vertex->edges_length == 0) {
-            context->pmf += context->probability_at[i];
-            context->probability_at[i] = 0;
-        } else {
-            context->accumulated_visits[i] += context->probability_at[i];
+        double pmf = 0.0;
+        for (size_t i = 0; i < n_abs; ++i) {
+            const size_t idx = abs_idx[i];
+            pmf += cur[idx];
+            cur[idx] = 0.0;
         }
+
+        context->accumulated_visits[0] = 0.0;
+        cur[0] = 0.0;
+
+        context->pmf = pmf;
+        context->cdf += pmf;
     }
 
-    context->accumulated_visits[0] = 0;
-    context->probability_at[0] = 0;
-
-    context->cdf += context->pmf;
-
-    free(old_probability_at);
+    // Keep context pointers consistent with callers expecting latest state in probability_at
+    context->probability_at = cur;
+    context->old_probability_at = prev;
 
     return 0;
 }
@@ -4248,11 +4291,11 @@ struct ptd_probability_distribution_context *ptd_probability_distribution_contex
             _ptd_dph_probability_distribution_context_create(graph, true);
     dph_res->priv3 = (double) 1.0 / granularity;
 
-    long double cdf1 = dph_res->cdf * granularity;
+    double cdf1 = dph_res->cdf * granularity;
 
-    ptd_dph_probability_distribution_step(dph_res);
+    ptd_dph_probability_distribution_step(dph_res, 1);
 
-    long double cdf2 = dph_res->cdf * granularity;
+    double cdf2 = dph_res->cdf * granularity;
 
     ptd_dph_probability_distribution_context_destroy(dph_res);
 
@@ -4290,9 +4333,9 @@ int ptd_probability_distribution_step(
     struct ptd_dph_probability_distribution_context *dph_context =
             (struct ptd_dph_probability_distribution_context *) context->priv;
 
-    ptd_dph_probability_distribution_step(dph_context);
+    ptd_dph_probability_distribution_step(dph_context, 1);
 
-    context->time = ((long double) dph_context->jumps) / context->granularity;
+    context->time = ((double) dph_context->jumps) / context->granularity;
     context->cdf = dph_context->cdf;
     context->pdf = dph_context->pmf * context->granularity;
 
