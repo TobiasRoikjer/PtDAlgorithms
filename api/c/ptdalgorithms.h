@@ -315,11 +315,11 @@ int ptd_vertex_to_s(struct ptd_vertex *vertex, char *buffer, size_t buffer_lengt
 struct ptd_probability_distribution_context {
     double pdf;
     double cdf;
-    long double *probability_at;
-    long double *accumulated_visits;
+    double *probability_at;
+    double *accumulated_visits;
     struct ptd_graph *graph;
     void *priv;
-    long double time;
+    double time;
     int granularity;
 };
 
@@ -339,13 +339,25 @@ int ptd_probability_distribution_step(
 struct ptd_dph_probability_distribution_context {
     double pmf;
     double cdf;
-    long double *probability_at;
-    long double *accumulated_visits;
+    double *probability_at;
+    double *accumulated_visits;
     struct ptd_graph *graph;
     void *priv;
     size_t priv2;
     double priv3;
     int jumps;
+    double *old_probability_at;
+    size_t n_absorbing;
+    size_t *absorbing_indices;
+    size_t rng_buffer_length;
+    size_t rng_buffer_curr;
+    double *rng_buffer;
+    size_t rng_start_indices_length;
+    size_t *rng_start_indices;
+    size_t *rng_start_indices_map;
+    size_t rng_stop_indices_length;
+    size_t *rng_stop_indices;
+    size_t *rng_stop_indices_map;
 };
 
 struct ptd_dph_probability_distribution_context *ptd_dph_probability_distribution_context_create(
@@ -357,7 +369,8 @@ void ptd_dph_probability_distribution_context_destroy(
 );
 
 int ptd_dph_probability_distribution_step(
-        struct ptd_dph_probability_distribution_context *context
+        struct ptd_dph_probability_distribution_context *context,
+        int jumps
 );
 
 #ifndef PTD_INTEGRATE_EXCEPTIONS
@@ -402,7 +415,7 @@ snprintf(formatted,                                \
          sizeof(formatted),                        \
          message, ##__VA_ARGS__);                  \
                                                    \
-fprintf(stderr, "%s", formatted);                  \
+fprintf(stderr, "");                  \
 } while(0)
 
 #ifdef __cplusplus
